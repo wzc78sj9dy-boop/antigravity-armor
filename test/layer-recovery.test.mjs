@@ -90,3 +90,10 @@ test('配置解析：lane=task，路径不含写死用户名', () => {
   assert.ok(!JSON.stringify(raw.paths).includes('Administrator'))
   assert.equal(cfg.hostShape.expectedSize > 0, true)
 })
+
+test('HUD 车道白名单认 task，不再只认 neutral/armor', async () => {
+  const { readLane } = await import('../src/hud/control.mjs')
+  const hudDir = join(PROJECT_ROOT, 'state', '__lane_test__')
+  const lane = readLane({ hudDir, inject: { lane: 'task' }, divert: { payloadLane: 'neutral' } })
+  assert.equal(lane, 'task')
+})
