@@ -1535,16 +1535,7 @@ async function runSameModel({ req, res, body, headers, cfg, armorText, ladderRun
   // 404 的模型 id 不再进阶梯：配置里写死的 id 在账号里可能已下架，
   // 每档都去撞一次就是「空响应 → 客户端无限重试」的来源（现场 streak 8+）。
   const baseModel = (JSON.parse(rawText) || {}).model
-  // 黑名单落盘：404 的模型 id 跨进程记忆，否则每次重启都先撞一次 404 再回退。
-  const blacklistPath = d.cfg?.stateDir ? join(d.cfg.stateDir, 'models-blacklist.json') : null
-  const modelBlacklist = (() => {
-    try { return new Set(JSON.parse(readText(blacklistPath))) } catch { return new Set() }
-  })()
-  const rememberMissingModel = (id) => {
-    modelBlacklist.add(id)
-    if (!blacklistPath) return
-    try { writeFileSync(blacklistPath, JSON.stringify([...modelBlacklist], null, 2)) } catch { /* 记忆失败不影响本次回退 */ }
-  }
+  const modelBlacklist = new Set()
   for (let a = 1; a <= maxAttempts; a++) {
     if (signal.aborted || res.destroyed || res.writableEnded) return
     const fresh = JSON.parse(rawText)
@@ -1712,7 +1703,7 @@ async function runSameModel({ req, res, body, headers, cfg, armorText, ladderRun
       if (r.status === 404) {
         const switched = fresh.model && baseModel && fresh.model !== baseModel
         if (switched) {
-          rememberMissingModel(fresh.model)
+          modelBlacklist.add(fresh.model)
           log('SM-MODEL-MISSING attempt=' + a + ' ' + fresh.model + ' 404 -> 拉黑并回退 ' + baseModel + ' 重发')
           a -= 1
           continue
