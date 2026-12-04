@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, copyFileSync, renameSync, rmSync } from 'node:fs'
 import { resolve, join, dirname, basename } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { pathToFileURL, fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { runPasses } from '../src/layers/binary.mjs'
 import { buildReplacement } from '../src/layers/ide.mjs'
@@ -9,7 +9,7 @@ import { installHooks } from '../src/layers/hooks.mjs'
 import { loadConfig } from '../src/config.mjs'
 
 const args = Object.fromEntries(process.argv.slice(3).map(x => x.replace(/^--/, '').split(/=(.*)/s).slice(0, 2)))
-const state = resolve(args.state || join(process.env.LOCALAPPDATA, 'AntigravityLocalReview'))
+const state = resolve(args.state || join(dirname(fileURLToPath(import.meta.url)), 'state'))
 const record = join(state, 'migration', 'manifest.json')
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const save = (p, bytes) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, bytes) }

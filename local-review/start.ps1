@@ -1,4 +1,4 @@
-param([string]$Config = "$env:LOCALAPPDATA\AntigravityLocalReview\config.json")
+param([string]$Config = (Join-Path $PSScriptRoot 'state\config.json'))
 $ErrorActionPreference = 'Stop'
 trap {
     Add-Content -LiteralPath (Join-Path (Split-Path -Parent $Config) 'startup.log') -Value ((Get-Date -Format o) + ' ' + $_.Exception.Message)

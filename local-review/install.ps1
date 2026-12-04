@@ -3,10 +3,11 @@ param(
     [string]$Upstream = 'https://daily-cloudcode-pa.sandbox.googleapis.com',
     [string]$ArmorRoot = '',
     [string]$ArmorConfig = '',
-    [int]$ArmorPort = 50102
+    [int]$ArmorPort = 50102,
+    [string]$StateDir = (Join-Path $PSScriptRoot 'state')
 )
 $ErrorActionPreference = 'Stop'
-$state = Join-Path $env:LOCALAPPDATA 'AntigravityLocalReview'
+$state = $StateDir
 New-Item -ItemType Directory -Path $state -Force | Out-Null
 $node = 'F:\demo\DevelopmentEnvironment\runtimes\Node\node.exe'
 if (-not (Test-Path -LiteralPath $node)) { $node = (Get-Command node.exe -ErrorAction Stop).Source }
