@@ -94,6 +94,12 @@ test('配置解析：lane=task，路径不含写死用户名', () => {
   assert.equal(cfg.hostShape.expectedSize > 0, true)
 })
 
+test('空响应与缺失模型的兜底文案已导出', async () => {
+  const m = await import('../src/layers/gemini-retry.mjs')
+  assert.ok(m.EMPTY_FALLBACK_TEXT.length > 0)
+  assert.ok(m.MODEL_MISSING_TEXT.includes('404'))
+})
+
 test('HUD 车道白名单认 task，不再只认 neutral/armor', async () => {
   const { readLane } = await import('../src/hud/control.mjs')
   const hudDir = join(PROJECT_ROOT, 'state', '__lane_test__')
