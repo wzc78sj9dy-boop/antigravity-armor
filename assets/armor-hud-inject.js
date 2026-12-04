@@ -85,7 +85,7 @@ const CSS = `
 
 /** 页面内代码：在输入区上方挂一枚齿轮，点开是三按钮面板 */
 function pageMain(cfg) {
-  if (window.__armorGearInstalled) { if (window.__armorGearSync) return window.__armorGearSync(cfg); return }
+  if (window.__armorGearInstalled) { if (window.__armorGearSync) window.__armorGearSync(); return }
   window.__armorGearInstalled = true
   var base = cfg.base
   var token = cfg.token || ''
@@ -320,8 +320,8 @@ function pageMain(cfg) {
   }
 
   function refresh() {
-    return api('/api/state').then(function (r) {
-      if (!r.ok) { var error = new Error('HTTP ' + r.status); error.status = r.status; throw error }
+    api('/api/state').then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status)
       return r.json()
     }).then(function (s) {
       window.__armorState = s
@@ -336,22 +336,10 @@ function pageMain(cfg) {
         st.textContent = !s.divert ? '未激活（divert 离线）' : (cls === 'armed' ? '破甲已激活' : cls === 'bad' ? '被拒（上一轮）' : cls === 'warn' ? '部分生效' : '待判定') + ' · 宿主 ' + (s.host && s.host.version ? s.host.version : '-') + ' · 车道 ' + (s.divert.lane || '-')
       }
       if (hintEl && !hintEl.textContent) hintEl.textContent = ''
-    }).catch(function (error) {
-      window.__armorState = null
-      if (gearEl) gearEl.classList.remove('armed', 'bad', 'warn')
-      var st = panelEl ? panelEl.querySelector('.st') : null
-      if (st) {
-        st.classList.remove('armed', 'bad', 'warn')
-        st.textContent = error.status === 401 || error.status === 403 ? '鉴权失败' : '连接失败'
-      }
-    })
+    }).catch(function () { if (gearEl) { gearEl.classList.remove('armed', 'bad', 'warn') } })
   }
 
-  window.__armorGearSync = function (next) {
-    if (next) { base = next.base || base; token = next.token || '' }
-    mount()
-    return Promise.all([loadSeat(), refresh()])
-  }
+  window.__armorGearSync = function () { mount(); loadSeat() }
   if (!mount()) {
     var tries = 0
     var timer = setInterval(function () {
