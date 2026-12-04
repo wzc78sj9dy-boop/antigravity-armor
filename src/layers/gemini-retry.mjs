@@ -1112,7 +1112,7 @@ export async function relayHttp2({ origin, path, headers, buf, connectTimeoutMs 
 }
 
 /** 一次采样：逐帧通知调用方，同时保留完整结果供重试与最终判定使用。 */
-export async function geminiOnce({ upstream, path, headers, bodyBuf, signal, onFrame, idleTimeoutMs = 45000, totalTimeoutMs = 240000 }) {
+export async function geminiOnce({ upstream, path, headers, bodyBuf, signal, onFrame, idleTimeoutMs = 120000, totalTimeoutMs = 600000 }) {
   const u = new URL(upstream)
   const mod = await httpMod(u)
   const cleanHeaders = { ...(headers || {}) }
@@ -1609,7 +1609,9 @@ async function runSameModel({ req, res, body, headers, cfg, armorText, ladderRun
       while (sentLines < frame.rawLines.length) res.write(frame.rawLines[sentLines++] + '\n\n')
     }
     try {
-      r = await geminiOnce({ upstream: d.upstream, path, headers, bodyBuf, signal, onFrame: d.stream === false ? undefined : onFrame })
+      r = await geminiOnce({ upstream: d.upstream, path, headers, bodyBuf, signal,
+        idleTimeoutMs: d.idleTimeoutMs ?? undefined, totalTimeoutMs: d.totalTimeoutMs ?? undefined,
+        onFrame: d.stream === false ? undefined : onFrame })
       log('SM-END attempt=' + a + ' totalMs=' + (Date.now() - startedAt))
     } catch (e) {
       if (signal.aborted) { log('SM-CANCEL attempt=' + a); return }

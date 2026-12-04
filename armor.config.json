@@ -25,6 +25,8 @@
     "upstream": "https://daily-cloudcode-pa.googleapis.com",
     "passThrough": true,
     "sameModel": true,
+    "idleTimeoutMs": 120000,
+    "totalTimeoutMs": 600000,
     "http2": true,
     "target": "https://kuaipao.ai/v1/chat/completions",
     "model": "glm-5.3",

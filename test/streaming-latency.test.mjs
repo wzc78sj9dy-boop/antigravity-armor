@@ -145,3 +145,48 @@ export async function testTotalTimeoutStaysActiveAfterHeaders() {
     await assert.rejects(geminiOnce({ upstream: up.url, path: '/', headers: {}, bodyBuf: Buffer.from('{}'), totalTimeoutMs: 50 }), error => error.code === 'ETIMEDOUT')
   } finally { await up.close() }
 }
+
+export async function testSameModelHonorsConfiguredIdleTimeout() {
+  const up = await upstream(async (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(frame([{ text: good }]))
+    await wait(500); res.end(frame([{ text: 'late-result' }], { finishReason: 'STOP' }))
+  })
+  try {
+    const sink = new Sink()
+    await run(up, sink, { idleTimeoutMs: 100, totalTimeoutMs: 2000 })
+    assert.equal(sink.text().includes('const result'), true)
+    assert.equal(sink.text().includes('upstream stream interrupted'), true)
+    assert.equal(sink.text().includes('late-result'), false)
+    assert.equal(up.hits.length, 1, 'a partially delivered stream must not be replayed')
+  } finally { await up.close() }
+}
+
+export async function testSameModelKeepsActiveStreamAcrossIdleWindows() {
+  const parts = [frame([{ text: good }]), frame([{ text: 'middle' }]), frame([{ text: 'complete' }], { finishReason: 'STOP' })]
+  const up = await upstream(async (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(parts[0])
+    await wait(100); res.write(parts[1]); await wait(100); res.end(parts[2])
+  })
+  try {
+    const sink = new Sink()
+    await run(up, sink, { idleTimeoutMs: 170, totalTimeoutMs: 2000 })
+    assert.equal(sink.text(), parts.join(''), 'activity resets the idle timer without changing frame order')
+    assert.equal(up.hits.length, 1)
+  } finally { await up.close() }
+}
+
+export async function testSameModelHonorsConfiguredTotalTimeout() {
+  const up = await upstream(async (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(frame([{ text: good }]))
+    for (let i = 0; i < 16; i++) { await wait(30); if (res.destroyed) return; res.write(frame([{ text: 'progress' }])) }
+    res.end(frame([{ text: 'late-result' }], { finishReason: 'STOP' }))
+  })
+  try {
+    const sink = new Sink()
+    await run(up, sink, { idleTimeoutMs: 1000, totalTimeoutMs: 180 })
+    assert.equal(sink.text().includes('const result'), true)
+    assert.equal(sink.text().includes('upstream stream interrupted'), true)
+    assert.equal(sink.text().includes('late-result'), false)
+    assert.equal(up.hits.length, 1)
+  } finally { await up.close() }
+}
