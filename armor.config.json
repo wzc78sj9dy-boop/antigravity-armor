@@ -82,7 +82,7 @@
   },
   "inject": {
     "enabled": true,
-    "lane": "task"
+    "lane": "neutral"
   },
   "hooks": {
     "globalRoots": [

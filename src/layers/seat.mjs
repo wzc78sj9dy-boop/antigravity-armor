@@ -14,7 +14,6 @@ import { scanHotWords } from './gemini-retry.mjs'
 export const SEAT_LANES = {
   neutral: 'seat-neutral.md',
   armor: 'seat-armor.md',
-  task: 'seat-task.md',
 }
 
 let overrideCache = { mtime: 0, text: '' }
