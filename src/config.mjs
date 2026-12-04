@@ -36,7 +36,7 @@ export function detectHostVersion(root) {
 }
 
 export function loadConfig(overrides = {}) {
-  const raw = JSON.parse(readFileSync(join(PROJECT_ROOT, 'armor.config.json'), 'utf8'))
+  const raw = JSON.parse(readFileSync(process.env.AARMOR_CONFIG || join(PROJECT_ROOT, 'armor.config.json'), 'utf8').replace(/^\uFEFF/, ''))
   const cfg = { ...raw, ...overrides }
   const root = expand(cfg.paths.antigravityRoot)
   const stateDir = expand(cfg.paths.stateDir || join(PROJECT_ROOT, 'state'))

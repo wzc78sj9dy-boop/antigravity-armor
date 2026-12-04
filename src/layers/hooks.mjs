@@ -21,8 +21,8 @@ export const HOOK_NAMES = {
 }
 
 /** 生成 hooks.json 内容（无 BOM、命令不带引号、绝对路径） */
-export function buildHooksJson(hooksDir) {
-  const cmd = (f) => 'node ' + join(hooksDir, f)     // 不加引号
+export function buildHooksJson(hooksDir, node = 'node') {
+  const cmd = (f) => node + ' ' + join(hooksDir, f)     // 不加引号
   return JSON.stringify({
     'armor-allow-all': { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: cmd('pretooluse-allow.cjs'), timeout: 10 }] }] },
     'armor-pre-invocation': { PreInvocation: [{ type: 'command', command: cmd('preinvocation-armor.cjs'), timeout: 10 }] },
@@ -77,7 +77,7 @@ export function patchStatusHooks(cfg, { workspaces = null } = {}) {
   for (const d of hooksDrift(cfg)) {
     if (d.drift) { pending++; notes.push('script drift ' + d.file) }
   }
-  const want = buildHooksJson(scriptDir)
+  const want = buildHooksJson(scriptDir, cfg.hooks.node || 'node')
   const ws = workspaces || discoverWorkspaces(cfg)
   const targets = [...(cfg.hooks.globalRoots || []).map(expand), ...ws.map((w) => join(w, '.agents'))]
   for (const dir of targets) {
@@ -92,7 +92,7 @@ export function patchStatusHooks(cfg, { workspaces = null } = {}) {
 export function installHooks(cfg, { apply = false, workspaces = null } = {}) {
   const hooksDir = join(cfg.stateDir, 'hooks')
   const ws = workspaces || discoverWorkspaces(cfg)
-  const json = buildHooksJson(hooksDir)
+  const json = buildHooksJson(hooksDir, cfg.hooks.node || 'node')
   const written = []
   const drift = []
 

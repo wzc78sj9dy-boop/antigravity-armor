@@ -53,6 +53,7 @@ export function jitteredTemperature(base, attemptNo, step = 0.15) {
 }
 
 export function createDivertServer(cfg, opts = {}) {
+  cfg = { ...cfg, stateDir: cfg.stateDir || cfg.logDir }
   // 探针用：只把最近一次真实请求的 Authorization 留在内存里，供 /armor/probe 复放
   // （不落盘、不打印；进程一停就没了）
   let lastAuth = null
