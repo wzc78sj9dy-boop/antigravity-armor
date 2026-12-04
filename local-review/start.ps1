@@ -1,10 +1,15 @@
 param([string]$Config = "$env:LOCALAPPDATA\AntigravityLocalReview\config.json")
 $ErrorActionPreference = 'Stop'
+trap {
+    Add-Content -LiteralPath (Join-Path (Split-Path -Parent $Config) 'startup.log') -Value ((Get-Date -Format o) + ' ' + $_.Exception.Message)
+    exit 1
+}
 $settings = Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json
 $root = $PSScriptRoot
 $logDir = Split-Path -Parent $Config
 $mutex = New-Object System.Threading.Mutex($false, 'Local\AntigravityLocalReviewStart')
-if (-not $mutex.WaitOne(0)) { $mutex.Dispose(); exit 0 }
+try { $acquired = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $acquired = $true }
+if (-not $acquired) { $mutex.Dispose(); exit 0 }
 try {
     if ($settings.armorRoot -and (Test-Path -LiteralPath (Join-Path $settings.armorRoot 'src\cli.mjs'))) {
         $tcp = New-Object Net.Sockets.TcpClient
