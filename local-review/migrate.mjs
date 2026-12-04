@@ -122,6 +122,8 @@ if (process.argv[2] === 'prepare') {
   config.divert.upstream = oldCfg.divert.upstream
   config.divert.model = ''; config.divert.target = ''; config.divert.keyRef = ''
   config.divert.modelRemap = {}
+  config.divert.escalateModels = []; config.divert.escalateModel = ''; config.divert.forceModel = ''
+  config.divert.rewriteFrom = false
   config.hooks.node = args.node || process.execPath
   config.hooks.workspaces = []
   config.rules.globalFiles = [gemini]

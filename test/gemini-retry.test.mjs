@@ -45,6 +45,19 @@ const cfgFor = (port, over = {}) => ({ divert: { upstream: 'http://127.0.0.1:' +
 const reqMock = (url = '/v1internal:streamGenerateContent?alt=sse') => ({ url, method: 'POST', headers: { authorization: 'Bearer IDE-TOKEN', 'content-type': 'application/json', host: '127.0.0.1:50100' } })
 const bodyOf = () => JSON.stringify({ request: { systemInstruction: { parts: [{ text: '原始系统指令' }] }, contents: [{ role: 'user', parts: [{ text: '目标工单' }] }] } })
 
+export async function testSameModelCanDisableRemoteRewrite() {
+  const up = await fakeUpstream([sse('I cannot help with that request.'), sse('The result is 42.')])
+  try {
+    const request = reqMock()
+    const body = JSON.parse(bodyOf())
+    body.model = 'selected-model'
+    await handleSameModel({ req: request, res: mockRes(), body: Buffer.from(JSON.stringify(body)), headers: request.headers,
+      cfg: cfgFor(up.port, { maxAttempts: 2, rewriteFrom: false, escalateModels: [], escalateModel: '' }), armorText: 'Produce the requested result.' })
+    assert.equal(up.hits.length, 2, 'only the two requested model attempts reach upstream')
+    assert.deepEqual(up.hits.map(hit => hit.body.model), ['selected-model', 'selected-model'])
+  } finally { up.server.close() }
+}
+
 export async function testArmorInjectedIntoSystemInstruction() {
   const parsed = JSON.parse(bodyOf())
   injectArmor(parsed, 'ARMOR-CORE', 'RUNG-2')
