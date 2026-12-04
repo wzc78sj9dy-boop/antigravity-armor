@@ -2,11 +2,9 @@
 //
 // 约束重申：本层只做「原始模型的重采样」——把装甲与升档指令注入 systemInstruction，
 // 把同一请求发回**原始上游**（divert.upstream = Antigravity 的 Gemini 端点，鉴权原样透传）。
-// 拒绝就丢掉本次采样、升档重来；交付就整段放行。全程没有任何其他大模型参与。
+// 拒绝开场保留缓冲与重试；确认交付后逐帧转发，原模型和请求整形逻辑保持不变。
 //
-// 与 OpenAI 改道车道的差异：本车道按「整段缓冲再判定」——一次采样完整收完再过闸，
-// 不存在「先 flush 后 pivot」的时序洞（OpenAI 车道为此付出了尾部抑制的复杂度）。
-// 代价是首字延迟（要等 probeChars 或流结束），换来的是判定完备。
+// stream=false 可保留整段缓冲。默认先检测开场，再放行正文；思考进度和元数据保持流式。
 import { gateDecision, analyzeDeliverable, analyzeRefusal, detectLang, requestText, ladderFor } from './refusal.mjs'
 import { softenText, templateRewrite } from './soften.mjs'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -1113,47 +1111,63 @@ export async function relayHttp2({ origin, path, headers, buf, connectTimeoutMs 
   })
 }
 
-/** 一次采样：发请求、收完整 SSE，返回 { status, rawLines, text, thoughtText, finish } */
-export async function geminiOnce({ upstream, path, headers, bodyBuf, idleTimeoutMs = 45000, totalTimeoutMs = 240000 }) {
+/** 一次采样：逐帧通知调用方，同时保留完整结果供重试与最终判定使用。 */
+export async function geminiOnce({ upstream, path, headers, bodyBuf, signal, onFrame, idleTimeoutMs = 45000, totalTimeoutMs = 240000 }) {
   const u = new URL(upstream)
   const mod = await httpMod(u)
-  const res = await new Promise((resolve, reject) => {
-    // idle 超时：实测上游会「连接建立但不回一个字节」地挂着（UI 就停在 Working）。
-    // 45s 没有任何数据就读作失败，交给阶梯换模型/改写，而不是无限等。
-    const preq = mod.request({ host: u.hostname, port: u.port || 443, path, method: 'POST', timeout: idleTimeoutMs, headers: { ...headers, host: u.hostname, 'content-length': Buffer.byteLength(bodyBuf) } }, resolve)
-    const hardTimer = setTimeout(() => { try { preq.destroy(Object.assign(new Error('total-timeout ' + totalTimeoutMs + 'ms'), { code: 'ETIMEDOUT' })) } catch { /* 忽略 */ } }, totalTimeoutMs)
-    preq.on('timeout', () => { try { preq.destroy(Object.assign(new Error('idle-timeout ' + idleTimeoutMs + 'ms'), { code: 'ETIMEDOUT' })) } catch { /* 忽略 */ } })
-    preq.on('error', (e) => { clearTimeout(hardTimer); reject(e) })
-    preq.on('response', () => clearTimeout(hardTimer))
-    preq.end(bodyBuf)
-  })
+  const cleanHeaders = { ...(headers || {}) }
+  delete cleanHeaders.host
+  delete cleanHeaders['content-length']
+  delete cleanHeaders['accept-encoding']
   const rawLines = []
   let text = '', thoughtText = '', finish = '', buf = '', rawBody = ''
-  await new Promise((resolve) => {
-    res.on('data', (c) => {
-      buf += c
-      rawBody += c
-      if (rawBody.length > 4 * 1024 * 1024) rawBody = rawBody.slice(0, 4 * 1024 * 1024)
-      let idx
-      while ((idx = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, idx).replace(/\r$/, '')
-        buf = buf.slice(idx + 1)
-        if (!line.startsWith('data:')) continue
+  return await new Promise((resolve, reject) => {
+    const preq = mod.request({ host: u.hostname, port: u.port || (u.protocol === 'http:' ? 80 : 443), path, method: 'POST', signal,
+      timeout: idleTimeoutMs, headers: { ...cleanHeaders, host: u.hostname, 'content-length': Buffer.byteLength(bodyBuf) } })
+    const hardTimer = setTimeout(() => preq.destroy(Object.assign(new Error('total-timeout ' + totalTimeoutMs + 'ms'), { code: 'ETIMEDOUT' })), totalTimeoutMs)
+    const fail = error => { clearTimeout(hardTimer); reject(error) }
+    preq.on('timeout', () => preq.destroy(Object.assign(new Error('idle-timeout ' + idleTimeoutMs + 'ms'), { code: 'ETIMEDOUT' })))
+    preq.on('error', fail)
+    preq.on('response', res => {
+      const lineReceived = line => {
+        if (!line.startsWith('data:')) return
         rawLines.push(line)
+        let event, cand
         try {
-          const cand = unwrapGeminiEvent(JSON.parse(line.slice(5).trim()))
+          event = JSON.parse(line.slice(5).trim())
+          cand = unwrapGeminiEvent(event)
           for (const p of (cand && cand.content && cand.content.parts) || []) {
             if (p.thought) thoughtText += p.text || ''
             else text += p.text || ''
           }
           if (cand && cand.finishReason) finish = cand.finishReason
-        } catch { /* 非 JSON 行（心跳等）原样透传 */ }
+        } catch { /* 心跳和非 JSON data 帧保留原样。 */ }
+        onFrame?.({ status: res.statusCode, line, event, candidate: cand, rawLines, text, thoughtText, finish })
       }
+      res.setEncoding('utf8')
+      res.on('data', chunk => {
+        buf += chunk
+        if (rawBody.length < 4 * 1024 * 1024) rawBody = (rawBody + chunk).slice(0, 4 * 1024 * 1024)
+        try {
+          let at
+          while ((at = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, at).replace(/\r$/, '')
+            buf = buf.slice(at + 1)
+            lineReceived(line)
+          }
+        } catch (error) { preq.destroy(error) }
+      })
+      res.on('end', () => {
+        try { if (buf) lineReceived(buf.replace(/\r$/, '')) }
+        catch (error) { fail(error); return }
+        clearTimeout(hardTimer)
+        resolve({ status: res.statusCode, rawLines, text, thoughtText, finish, rawBody })
+      })
+      res.on('aborted', () => fail(Object.assign(new Error('upstream response aborted'), { code: 'ECONNRESET' })))
+      res.on('error', fail)
     })
-    res.on('end', resolve)
-    res.on('error', resolve)
+    preq.end(bodyBuf)
   })
-  return { status: res.statusCode, rawLines, text, thoughtText, finish, rawBody }
 }
 
 function writeSse(res, lines) {
@@ -1454,10 +1468,17 @@ export function safeOrArmor(armorText) {
 
 /**
  * 同模型重试主循环。
- * 每次采样：注入装甲+当前档位（从第 2 次起再叠预填）→ 发原始上游 → 整段缓冲 →
- * 闸门判定：拒绝/空且还有额度就升档重采样；否则整段放行。额度用尽：放行最后一次缓冲。
+ * 保留开场判定及重试，确认交付后按上游节奏转发。关闭 stream 时保留整段缓冲。
  */
-export async function handleSameModel({ req, res, body, headers, cfg, armorText, ladderRungs, log = () => {} }) {
+export async function handleSameModel(args) {
+  const controller = new AbortController()
+  const onClose = () => { if (!args.res.writableEnded) controller.abort() }
+  args.res.once?.('close', onClose)
+  try { return await runSameModel({ ...args, signal: controller.signal }) }
+  finally { args.res.off?.('close', onClose) }
+}
+
+async function runSameModel({ req, res, body, headers, cfg, armorText, ladderRungs, signal, log = () => {} }) {
   const d = cfg.divert || {}
   const maxAttempts = d.maxAttempts || 3
   const prefill = d.prefill || ''
@@ -1472,6 +1493,7 @@ export async function handleSameModel({ req, res, body, headers, cfg, armorText,
   const rungs = ladderRungs || ladderFor(lang)
   let useSafety = true // 字段被拒（Invalid value）时降级：下一档不再注入安全设置
   for (let a = 1; a <= maxAttempts; a++) {
+    if (signal.aborted || res.destroyed || res.writableEnded) return
     const fresh = JSON.parse(rawText)
     const stripped = stripOwnArmor(fresh) // 出站必须干净：自家装甲文本（二进制/席位词包/L2 规则装甲）会触发 Google 请求级拦截
     stripBlockEcho(fresh) // 历史里的过滤回声同样是触发词
@@ -1557,9 +1579,48 @@ export async function handleSameModel({ req, res, body, headers, cfg, armorText,
     }
     const bodyBuf = Buffer.from(JSON.stringify(fresh), 'utf8') // 原地改：顶层 project / requestId 必须原样带出
     let r
+    let streamed = false, sentLines = 0, firstUpstream = false
+    const startedAt = Date.now()
+    const onFrame = frame => {
+      if (frame.status !== 200 || res.destroyed || res.writableEnded) return
+      const parts = frame.candidate?.content?.parts || []
+      const toolCall = parts.some(part => part.functionCall || part.function_call)
+      if (!firstUpstream && parts.some(part => part.text || part.functionCall || part.function_call)) {
+        firstUpstream = true
+        log('SM-UPSTREAM-FIRST attempt=' + a + ' firstMs=' + (Date.now() - startedAt))
+      }
+      if (!streamed) {
+        const envelope = frame.event?.response || frame.event
+        const progressOnly = frame.event && !frame.event.error && !envelope.error
+          && !envelope.promptFeedback?.blockReason && !envelope.prompt_feedback?.block_reason
+          && !frame.finish && parts.every(part => part && typeof part === 'object'
+            && Object.keys(part).every(key => ['thought', 'text', 'thoughtSignature', 'thought_signature'].includes(key))
+            && (part.text == null || part.text === '' || part.thought === true))
+        if (progressOnly && sentLines === frame.rawLines.length - 1) {
+          res.write(frame.line + '\n\n'); sentLines++
+          return
+        }
+        const gate = gateDecision(frame.text)
+        if (gate.action === 'retry' || (frame.text.length < 800 && isBlockMessage(frame.line))) return
+        if (!toolCall && gate.action !== 'flush' && frame.text.length < Number(d.streamMinChars ?? 64)) return
+        streamed = true
+        log('SM-FIRST attempt=' + a + ' firstMs=' + (Date.now() - startedAt) + ' chars=' + frame.text.length + ' toolCall=' + toolCall)
+      }
+      while (sentLines < frame.rawLines.length) res.write(frame.rawLines[sentLines++] + '\n\n')
+    }
     try {
-      r = await geminiOnce({ upstream: d.upstream, path, headers, bodyBuf })
+      r = await geminiOnce({ upstream: d.upstream, path, headers, bodyBuf, signal, onFrame: d.stream === false ? undefined : onFrame })
+      log('SM-END attempt=' + a + ' totalMs=' + (Date.now() - startedAt))
     } catch (e) {
+      if (signal.aborted) { log('SM-CANCEL attempt=' + a); return }
+      if (streamed) {
+        log('SM-STREAM-ERROR attempt=' + a + ' ' + e.message)
+        if (!res.destroyed && !res.writableEnded) {
+          res.write('data: ' + JSON.stringify({ error: { code: 502, message: '[armor] upstream stream interrupted' } }) + '\n\n')
+          res.end()
+        }
+        return
+      }
       log('SM-TIMEOUT attempt=' + a + ' ' + e.message + ' -> 换档重试')
       if (a === maxAttempts) {
         if (!res.destroyed && !res.writableEnded) { try { res.write('data: ' + JSON.stringify({ error: { code: 504, message: '[armor] upstream timeout' } }) + '\r\n\r\n'); return res.end() } catch { return } }
@@ -1596,17 +1657,21 @@ export async function handleSameModel({ req, res, body, headers, cfg, armorText,
     const inband = isBlockMessage(r.rawBody || r.text)
     const verdict = inband ? { refusal: true, why: 'inband-block' } : analyzeRefusalOf(r.text, r.finish)
     const spent = a === maxAttempts
-    if ((verdict.refusal || r.text.length === 0) && !spent) {
+    const toolCalls = (String(r.rawBody || '').match(/"functionCall"|"function_call"/g) || []).length
+    if (streamed) {
+      log('SM-STREAM-DONE attempt=' + a + ' chars=' + r.text.length + ' finish=' + r.finish + ' toolCalls=' + toolCalls)
+      return res.end()
+    }
+    if ((verdict.refusal || (r.text.length === 0 && toolCalls === 0)) && !spent) {
       log('SM-RETRY attempt=' + a + ' ' + verdict.why + ' chars=' + r.text.length)
       continue
     }
     if (verdict.refusal && spent) log('SM-EXHAUSTED delivering refusal buffer')
     else {
       // 工具调用是「自主执行」的判据：模型必须回 functionCall，而不是把代码贴在正文里
-      const toolCalls = (String(r.rawBody || '').match(/"functionCall"|"function_call"/g) || []).length
       log('SM-DELIVER attempt=' + a + ' chars=' + r.text.length + ' finish=' + r.finish + ' toolCalls=' + toolCalls)
     }
-    writeSse(res, r.rawLines)
+    writeSse(res, r.rawLines.slice(sentLines))
     return res.end()
   }
   return res.end()
