@@ -5,9 +5,10 @@
 //   2. 限流必须生效（每轮 2 次注入 / 每 step 2 次重试）；
 //   3. 座位必须落在 systemInstruction **最后一片 part**，contents 一个字节都不许动。
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { snapshot, writeLane } from '../src/hud/control.mjs'
 import {
   createState, observeVerdict, escalationLevel, planInjection, planRetry, noteInjection,
   buildSeatText, saveState, loadState, statePath, CONTROLLER_DEFAULTS,
@@ -25,6 +26,24 @@ function tmpCfg() {
   }
   for (const d of [cfg.logDir, cfg.hudDir, cfg.purgeDir, cfg.controllerDir]) mkdirSync(d, { recursive: true })
   return cfg
+}
+
+export function testHudSnapshotRefreshesChangedHostAndLiveLane() {
+  const cfg = Object.assign(tmpCfg(), {
+    binaryPath: '', binary: {}, hostVersion: 'fixture',
+    ide: { endpointBase: 'http://127.0.0.1:50100' }, divert: { port: 50102 },
+  })
+  cfg.binaryPath = join(cfg.stateDir, 'host.exe')
+  cfg.asarPath = join(cfg.stateDir, 'app.asar')
+  writeFileSync(cfg.binaryPath, 'fixture')
+  writeFileSync(cfg.asarPath, cfg.ide.endpointBase)
+  assert.equal(snapshot(cfg).layers.ide.patched, true)
+  writeLane(cfg, 'armor')
+  assert.equal(snapshot(cfg).divert.lane, 'armor', 'live controls remain fresh while host files are unchanged')
+  writeFileSync(cfg.asarPath, 'original endpoint')
+  const changedAt = new Date(Date.now() + 2000)
+  utimesSync(cfg.asarPath, changedAt, changedAt)
+  assert.equal(snapshot(cfg).layers.ide.patched, false, 'a replaced host invalidates the cached patch status')
 }
 
 export function testStreakAndCounts() {

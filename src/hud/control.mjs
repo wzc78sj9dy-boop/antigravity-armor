@@ -54,8 +54,15 @@ export function writeLane(cfg, lane) {
   return lane
 }
 
-/** 聚合快照：悬浮窗只认这一个结构 */
-export function snapshot(cfg, { traj = null } = {}) {
+const hostLayerCache = new WeakMap()
+
+function hostLayers(cfg) {
+  const key = [cfg.binaryPath, cfg.asarPath].map(path => {
+    try { const stat = statSync(path); return [path, stat.size, stat.mtimeMs, stat.ctimeMs].join(':') }
+    catch { return path + ':missing' }
+  }).join('|')
+  const cached = hostLayerCache.get(cfg)
+  if (cached?.key === key) return cached.layers
   let binary = { armored: false, pending: 0, blocked: null, remaining: [] }
   try {
     const v = verifyBinary(cfg)
@@ -69,11 +76,18 @@ export function snapshot(cfg, { traj = null } = {}) {
     ide = { patched: buf.includes(String(cfg.ide.endpointBase || '127.0.0.1:50100')) }
   } catch (e) { ide = { error: e.message } }
 
+  const layers = { binary, ide }
+  hostLayerCache.set(cfg, { key, layers })
+  return layers
+}
+
+/** 聚合快照：仅在宿主文件变化时重新扫描补丁，状态和会话数据仍实时读取。 */
+export function snapshot(cfg, { traj = null } = {}) {
   const st = traj ? loadState(cfg, traj) : null
   const journal = summarizeJournal(cfg, 500)
   return {
     host: { version: cfg.hostVersion, expectedSize: cfg.binary.expectedSize || null },
-    layers: { binary, ide },
+    layers: hostLayers(cfg),
     divert: { port: cfg.divert.port, lane: readLane(cfg), sameModel: Boolean(cfg.divert.sameModel), passThrough: Boolean(cfg.divert.passThrough) },
     controller: st ? summarize(st) : null,
     journal: { total: journal.total, byVerdict: journal.byVerdict, denyRate: journal.denyRate, byProvider: journal.byProvider, last: readJournal(cfg, 8) },
