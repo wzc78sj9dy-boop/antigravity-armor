@@ -1,8 +1,8 @@
 {
   "paths": {
-    "antigravityRoot": "%LOCALAPPDATA%\\Programs\\antigravity",
-    "geminiHome": "~/.gemini",
-    "dshHome": "~/.dsh",
+    "antigravityRoot": "C:\\Users\\Administrator\\AppData\\Local\\Programs\\antigravity",
+    "geminiHome": "C:\\Users\\Administrator\\.gemini",
+    "dshHome": "C:\\Users\\Administrator\\.dsh",
     "convRoots": [
       "~/.gemini/antigravity/conversations",
       "~/.gemini/antigravity-ide/conversations"
@@ -82,7 +82,7 @@
   },
   "inject": {
     "enabled": true,
-    "lane": "task"
+    "lane": "neutral"
   },
   "hooks": {
     "globalRoots": [

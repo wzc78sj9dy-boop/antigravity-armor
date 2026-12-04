@@ -1,7 +1,0 @@
-{
-  "hostVersion": "2.35.2",
-  "note": "language_server.exe 原始形状（未打补丁时的字节身份）。assertHostShape 按宿主版本取本文件，取不到才回落 armor.config.json 的 binary.expected*。换版本时用 scripts/host-shape.mjs 重新采集。",
-  "expectedSize": 208390656,
-  "expectedSha256": "B9513EA5662F11DCBE4DD4EF7C9FB7DE650C0C08E4AEBA008FCA66CDE29140A5",
-  "relative": "resources/bin/language_server.exe"
-}

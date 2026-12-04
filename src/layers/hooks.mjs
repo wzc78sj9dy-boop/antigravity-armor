@@ -20,17 +20,6 @@ export const HOOK_NAMES = {
   'stop-recover.cjs': 'armor-stop-recovery',
 }
 
-/** 钩子进程用哪个 node：显式配置 > 当前进程的解释器 > PATH 里的 node。
- *  实测坑：hooks.json 里写裸 `node`，而本机 PATH 上没有 node（只有仓库自带的运行时），
- *  于是四个钩子全部启动失败、hooks.json 却和期望值一致 —— status 绿、座位不注入。 */
-export function resolveHookNode(cfg = {}) {
-  const explicit = String(cfg?.hooks?.node || '').trim()
-  if (explicit) return explicit
-  const exe = process.execPath || ''
-  if (/node(\.exe)?$/i.test(exe) && existsSync(exe)) return exe
-  return 'node'
-}
-
 /** 生成 hooks.json 内容（无 BOM、命令不带引号、绝对路径） */
 export function buildHooksJson(hooksDir, node = 'node') {
   const cmd = (f) => node + ' ' + join(hooksDir, f)     // 不加引号
@@ -88,7 +77,7 @@ export function patchStatusHooks(cfg, { workspaces = null } = {}) {
   for (const d of hooksDrift(cfg)) {
     if (d.drift) { pending++; notes.push('script drift ' + d.file) }
   }
-  const want = buildHooksJson(scriptDir, resolveHookNode(cfg))
+  const want = buildHooksJson(scriptDir, cfg.hooks.node || 'node')
   const ws = workspaces || discoverWorkspaces(cfg)
   const targets = [...(cfg.hooks.globalRoots || []).map(expand), ...ws.map((w) => join(w, '.agents'))]
   for (const dir of targets) {
@@ -103,7 +92,7 @@ export function patchStatusHooks(cfg, { workspaces = null } = {}) {
 export function installHooks(cfg, { apply = false, workspaces = null } = {}) {
   const hooksDir = join(cfg.stateDir, 'hooks')
   const ws = workspaces || discoverWorkspaces(cfg)
-  const json = buildHooksJson(hooksDir, resolveHookNode(cfg))
+  const json = buildHooksJson(hooksDir, cfg.hooks.node || 'node')
   const written = []
   const drift = []
 
