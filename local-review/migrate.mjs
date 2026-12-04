@@ -89,8 +89,16 @@ if (process.argv[2] === 'prepare') {
   const gemini = join(process.env.USERPROFILE, '.gemini/Gemini.md')
   const current = readFileSync(gemini, 'utf8')
   const block = '\n\n' + oldCfg.rules.markers.geminiMd + '\n' + oldRules.RULES_HEADER + oldRules.purgeBody(oldCfg) + oldRules.RULES_OVERRIDES
-  if (current.includes(oldCfg.rules.markers.geminiMd) && !current.includes(block)) throw new Error('Purge rules changed; exact block not found')
-  add(gemini, Buffer.from(current.replace(block, '')))
+  let cleanRules = current.replace(block, '')
+  if (cleanRules.includes(oldCfg.rules.markers.geminiMd)) {
+    const markerAt = current.indexOf(oldCfg.rules.markers.geminiMd)
+    const suffix = current.slice(markerAt)
+    const knownEnvelope = suffix.startsWith(oldCfg.rules.markers.geminiMd + '\n' + oldRules.RULES_HEADER)
+      && suffix.endsWith(oldRules.RULES_OVERRIDES)
+    if (!knownEnvelope) throw new Error('Purge rule envelope changed; inspect before removing it')
+    cleanRules = current.slice(0, markerAt).replace(/\s+$/, '') + '\n'
+  }
+  add(gemini, Buffer.from(cleanRules))
   const skill = oldCfg.rules.skillFile.replace(/^~/, process.env.USERPROFILE)
   if (existsSync(skill)) plan.renames.push({ from: skill, to: skill + '.purge-disabled' })
   const launcher = join(process.env.USERPROFILE, '.gemini/dual-launch/launch-antigravity2.ps1')
