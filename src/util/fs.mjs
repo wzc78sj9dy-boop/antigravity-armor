@@ -5,11 +5,16 @@ import { homedir } from 'node:os'
 
 export const BOM = Buffer.from([0xef, 0xbb, 0xbf])
 
-/** 展开 ~ / 反斜杠，返回绝对路径 */
+/** 展开 ~ / %VAR% / ${VAR}，返回绝对路径。
+ *  为什么加环境变量：配置文件里写死用户名（C:\Users\Administrator）在换账户后整层静默失效，
+ *  实测就是这一条把 L1/L2 全打死而 status 仍显示 divert 绿。 */
 export function expand(p) {
   if (!p) return p
-  let out = p
+  let out = String(p)
+  out = out.replace(/%([A-Za-z_][A-Za-z0-9_]*)%/g, (m, k) => process.env[k] ?? m)
+  out = out.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (m, k) => process.env[k] ?? m)
   if (out.startsWith('~/') || out === '~') out = join(homedir(), out.slice(1))
+  if (/^~[\\/]/.test(out)) out = join(homedir(), out.slice(2))
   return out
 }
 
