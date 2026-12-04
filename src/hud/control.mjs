@@ -15,7 +15,7 @@ import { loadConfig } from '../config.mjs'
 import { verifyBinary, patchStatusBinary } from '../layers/binary.mjs'
 import { readJournal, summarizeJournal } from '../layers/journal.mjs'
 import { loadState, summarize } from '../layers/controller.mjs'
-import { currentSeat, writeOverride, clearOverride, enqueue, readQueue, assertSeatSafe, seatHash, readSeed, readOverride, SEAT_LANES } from '../layers/seat.mjs'
+import { currentSeat, writeOverride, clearOverride, enqueue, readQueue, assertSeatSafe, seatHash, readSeed, readOverride } from '../layers/seat.mjs'
 import { log } from '../log.mjs'
 
 export function tokenPath(cfg) { return join(cfg.hudDir, 'token.txt') }
@@ -36,20 +36,19 @@ export function ensureToken(cfg) {
 
 function lanePath(cfg) { return join(cfg.hudDir, 'lane.json') }
 
-/** 车道白名单直接取自 SEAT_LANES —— 新增车道后 HUD 不会再把它当非法值丢掉 */
 export function readLane(cfg) {
   try {
     const p = lanePath(cfg)
     if (existsSync(p)) {
       const j = JSON.parse(readFileSync(p, 'utf8'))
-      if (j && SEAT_LANES[j.lane]) return j.lane
+      if (j && (j.lane === 'neutral' || j.lane === 'armor')) return j.lane
     }
   } catch { /* 忽略 */ }
   return cfg.inject?.lane || cfg.divert?.payloadLane || 'neutral'
 }
 
 export function writeLane(cfg, lane) {
-  if (!SEAT_LANES[lane]) throw new Error('lane 只能是 ' + Object.keys(SEAT_LANES).join(' / '))
+  if (lane !== 'neutral' && lane !== 'armor') throw new Error('lane 只能是 neutral 或 armor')
   mkdirSync(cfg.hudDir, { recursive: true })
   writeFileSync(lanePath(cfg), JSON.stringify({ lane, at: Date.now() }))
   return lane
