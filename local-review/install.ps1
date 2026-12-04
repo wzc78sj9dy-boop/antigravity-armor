@@ -24,9 +24,8 @@ $start = Join-Path $PSScriptRoot 'start.ps1'
 $supervisor = Join-Path $PSScriptRoot 'supervisor.mjs'
 $action = New-ScheduledTaskAction -Execute $node -Argument ('"' + $supervisor + '" --config "' + $path + '"') -WorkingDirectory $PSScriptRoot
 $logon = New-ScheduledTaskTrigger -AtLogOn -User ([Security.Principal.WindowsIdentity]::GetCurrent().Name)
-$watch = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-Register-ScheduledTask -TaskName 'AntigravityLocalReview' -Action $action -Trigger @($logon, $watch) -Settings $settings -Description 'Starts independent local review handling and the optional Armor backend at logon.' -Force | Out-Null
+Register-ScheduledTask -TaskName 'AntigravityLocalReview' -Action $action -Trigger $logon -Settings $settings -Description 'Starts independent local review handling and the optional Armor backend at logon.' -Force | Out-Null
 Start-ScheduledTask -TaskName 'AntigravityLocalReview'
 & $start -Config $path
 if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
