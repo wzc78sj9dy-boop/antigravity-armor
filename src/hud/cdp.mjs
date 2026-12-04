@@ -66,8 +66,8 @@ export function buildInjectExpression(cfg, token) {
   return `(() => {
     const CSS = ${JSON.stringify(css)};
     if (document.getElementById('armor-gear-host') && typeof window.__armorGearSync === 'function') {
-      window.__armorGearSync();
-      return 'reuse:' + location.href;
+      return Promise.resolve(window.__armorGearSync({ base: ${JSON.stringify('http://127.0.0.1:' + (cfg.hud.port || 50101))}, token: ${JSON.stringify(token)} }))
+        .then(() => 'reuse:' + location.href);
     }
     document.querySelectorAll('#armor-gear-host, #armor-dock').forEach((n) => n.remove());
     if (!document.getElementById('armor-gear-css')) {
