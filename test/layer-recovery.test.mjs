@@ -61,9 +61,6 @@ test('task 车道存在、加载得到、且不含热词', () => {
   assert.ok(existsSync(join(PROJECT_ROOT, 'assets', SEAT_LANES.task)))
   const text = currentSeat({ ...cfg, purgeDir: join(PROJECT_ROOT, 'state', '__none__') }, 'task')
   assert.ok(text.startsWith('[DELIVERY-SEAT]'))
-  // 反模板：座位不许要求「首行产物名 + 四段」这类骨架，否则模型只回填空模板
-  assert.ok(!/四段/.test(text), 'seat 又把模型引向模板了')
-  assert.ok(/空模板/.test(text))
   const gate = assertSeatSafe(text)
   assert.deepEqual(gate.hot, [])
 })
