@@ -14,9 +14,6 @@ if ($Remove) {
 $node = 'F:\demo\DevelopmentEnvironment\runtimes\Node\node.exe'
 if (-not (Test-Path -LiteralPath $node)) { $node = (Get-Command node.exe -ErrorAction Stop).Source }
 if (-not (Test-Path -LiteralPath $Config)) { throw ('Missing Armor configuration: ' + $Config) }
-$arguments = '"' + $entry + '" "--config=' + $Config + '" --ports=' + ($CdpPorts -join ',')
-$action = New-ScheduledTaskAction -Execute $node -Argument $arguments -WorkingDirectory $PSScriptRoot
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User ([Security.Principal.WindowsIdentity]::GetCurrent().Name)
-$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Description 'Mounts the draggable Armor gear in both Antigravity profiles after logon and page refreshes.' -Force | Out-Null
+. (Join-Path $PSScriptRoot 'register-hidden-task.ps1')
+Register-ArmorHiddenTask -TaskName $taskName -Service hud -Config $Config -Node $node -CdpPorts ($CdpPorts -join ',') -Description 'Mounts the draggable gear without a console at logon.'
 Start-ScheduledTask -TaskName $taskName

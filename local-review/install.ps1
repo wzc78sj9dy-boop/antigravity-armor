@@ -21,11 +21,8 @@ if ($ArmorRoot) {
 $path = Join-Path $state 'config.json'
 [IO.File]::WriteAllText($path, ($config | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
 $start = Join-Path $PSScriptRoot 'start.ps1'
-$supervisor = Join-Path $PSScriptRoot 'supervisor.mjs'
-$action = New-ScheduledTaskAction -Execute $node -Argument ('"' + $supervisor + '" --config "' + $path + '"') -WorkingDirectory $PSScriptRoot
-$logon = New-ScheduledTaskTrigger -AtLogOn -User ([Security.Principal.WindowsIdentity]::GetCurrent().Name)
-$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-Register-ScheduledTask -TaskName 'AntigravityLocalReview' -Action $action -Trigger $logon -Settings $settings -Description 'Starts independent local review handling and the optional Armor backend at logon.' -Force | Out-Null
+. (Join-Path $PSScriptRoot 'register-hidden-task.ps1')
+Register-ArmorHiddenTask -TaskName 'AntigravityLocalReview' -Service supervisor -Config $path -Node $node -Description 'Starts local services without a console at logon.'
 Start-ScheduledTask -TaskName 'AntigravityLocalReview'
 & $start -Config $path
 if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

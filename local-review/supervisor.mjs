@@ -28,14 +28,16 @@ function alive(port, path) {
     }
   })
 }
-function start(name, args, env = process.env) {
-  const out = openSync(join(folder, name + '.stdout.log'), 'a')
-  const err = openSync(join(folder, name + '.stderr.log'), 'a')
+function startServices() {
+  const out = openSync(join(folder, 'startup.stdout.log'), 'a')
+  const err = openSync(join(folder, 'startup.stderr.log'), 'a')
   try {
-    const child = spawn(config.node || process.execPath, args, { env, detached: true, windowsHide: true, stdio: ['ignore', out, err] })
-    child.on('error', error => log({ event: 'start-error', name, message: error.message }))
-    child.unref()
-    log({ event: 'started', name, pid: child.pid })
+    const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe')
+    const child = spawn(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'start.ps1'), '-Config', configPath], { windowsHide: true, stdio: ['ignore', out, err] })
+    return new Promise(resolve => {
+      child.once('error', error => { log({ event: 'start-error', message: error.message }); resolve() })
+      child.once('exit', code => { log({ event: 'startup-complete', code }); resolve() })
+    })
   } finally { closeSync(out); closeSync(err) }
 }
 let busy = false
@@ -43,10 +45,8 @@ async function tick() {
   if (busy) return
   busy = true
   try {
-    if (config.armorRoot && existsSync(join(config.armorRoot, 'src/cli.mjs')) && !await alive(config.armorPort)) {
-      start('armor', [join(config.armorRoot, 'src/cli.mjs'), 'divert', 'run', '--port=' + config.armorPort], { ...process.env, AARMOR_CONFIG: config.armorConfig })
-    }
-    if (!await alive(config.port, '/_local-review/status')) start('review', [join(root, 'server.mjs'), '--config', configPath])
+    const armorDown = config.armorRoot && existsSync(join(config.armorRoot, 'src/cli.mjs')) && !await alive(config.armorPort)
+    if (armorDown || !await alive(config.port, '/_local-review/status')) await startServices()
   } catch (error) { log({ event: 'check-error', message: error.message }) }
   finally { busy = false }
 }
