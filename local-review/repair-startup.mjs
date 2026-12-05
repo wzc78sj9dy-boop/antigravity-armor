@@ -52,6 +52,20 @@ export function planStartupRepair({ configPath, primaryAsar, secondaryAsar, laun
       '  $bytes = $enc.GetBytes($text)'].join(newline)
     launcher = launcher.replace(anchor, block)
   }
+  if (!launcher.includes('$syncLanguageServer =')) {
+    const stampLine = launcher.match(/^\$savedStamp = [^\r\n]+/m)?.[0]
+    const binaryStart = "  # Isolate the backend's fixed credential keys without changing its desktop identity."
+    const binaryEnd = '  Set-Content -Path $stampFile -Value $currentStamp -NoNewline'
+    if (!stampLine || !launcher.includes(binaryStart) || !launcher.includes(binaryEnd)) throw new Error('Launcher backend sync anchors missing.')
+    const syncCheck = [stampLine,
+      '$serverStamp = "-$($srcServerInfo.Length)-$($srcServerInfo.LastWriteTimeUtc.Ticks)-$ProfileName"',
+      '$syncLanguageServer = -not (Test-Path (Join-Path $mirrorRes "bin\\language_server.exe")) -or -not $savedStamp.EndsWith($serverStamp)'].join(newline)
+    launcher = launcher.replace(stampLine, syncCheck)
+    const start = launcher.indexOf(binaryStart)
+    const end = launcher.indexOf(binaryEnd, start)
+    const body = launcher.slice(start, end).split(/\r?\n/).map(line => line ? '  ' + line : line).join(newline)
+    launcher = launcher.slice(0, start) + '  if ($syncLanguageServer) {' + newline + body + '  }' + newline + launcher.slice(end)
+  }
   if (!launcher.includes('$reviewStart =')) {
     const anchor = '$launchArgs ='
     if (!launcher.includes(anchor)) throw new Error('Launcher startup anchor missing.')

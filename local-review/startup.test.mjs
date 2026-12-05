@@ -34,9 +34,11 @@ test('startup repair preserves archive bytes and user settings, and is idempoten
     writeJson(armorConfig, { ide: { endpointFind: endpoint, endpointBase: 'http://127.0.0.1:50100' }, untouched: { value: '中文', enabled: true } })
     writeFileSync(primaryAsar, Buffer.concat([Buffer.from([0, 255]), Buffer.from(old), Buffer.from([254, 1])]))
     writeFileSync(secondaryAsar, Buffer.from(endpoint))
-    writeFileSync(launcherPath, '  $text = $enc.GetString($bytes)\r\n' +
+    writeFileSync(launcherPath, '$savedStamp = "old"\r\n  $text = $enc.GetString($bytes)\r\n' +
       '  # Restore the official endpoint when refreshing the secondary profile.\r\n' +
-      "  $text = $text.Replace('old', 'new')\r\n  $bytes = $enc.GetBytes($text)\r\n$launchArgs = @()\r\n")
+      "  $text = $text.Replace('old', 'new')\r\n  $bytes = $enc.GetBytes($text)\r\n" +
+      "  # Isolate the backend's fixed credential keys without changing its desktop identity.\r\n  Write-Output 'sync backend'\r\n" +
+      '  Set-Content -Path $stampFile -Value $currentStamp -NoNewline\r\n$launchArgs = @()\r\n')
     const options = { configPath, primaryAsar, secondaryAsar, launcherPath }
     const plan = planStartupRepair(options)
     assert.equal(plan.files.length, 5)
@@ -48,6 +50,7 @@ test('startup repair preserves archive bytes and user settings, and is idempoten
     assert.equal(planStartupRepair(options).files.length, 0)
     assert.ok(!readFileSync(launcherPath, 'utf8').includes('Restore the official endpoint'))
     assert.ok(readFileSync(launcherPath, 'utf8').includes("''"))
+    assert.ok(readFileSync(launcherPath, 'utf8').includes('if ($syncLanguageServer) {'))
     assert.equal(rollbackStartupRepair(join(temp, 'rollback')), 5)
     assert.ok(plan.files.every(file => readFileSync(file.path).equals(file.before)))
   } finally { rmSync(temp, { recursive: true, force: true }) }
