@@ -4,8 +4,34 @@ import http from 'node:http'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { startPurgeServices } from './purge-runtime.mjs'
+import { loadPurgeConfig, startPurgeServices } from './purge-runtime.mjs'
 import { fileHash, applyRestore, rollbackRestore } from './restore-purge.mjs'
+
+test('Purge configuration routes optional profile paths without losing defaults', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'purge-profile-'))
+  const defaults = {
+    paths: { antigravityRoot: 'host', geminiHome: 'shared', convRoots: ['shared-conversations'] },
+    stateDir: 'shared-state',
+    hooks: { globalRoots: ['shared-hooks'], includeWorkspaces: false },
+    rules: { globalFiles: ['shared-rules'], skillFile: 'shared-skill', workspaceRule: '.agents/rules/purge.md' },
+  }
+  try {
+    mkdirSync(join(folder, 'src'))
+    writeFileSync(join(folder, 'src/config.mjs'), `const defaults=${JSON.stringify(defaults)}; export function loadConfig(o={}) { return { ...defaults, ...o } }`)
+    const settings = { purgeRoot: folder, port: 50103, backendPort: 50102, hudPort: 50101, node: process.execPath, rulesFile: 'rules.md' }
+    const shared = await loadPurgeConfig(settings)
+    assert.deepEqual(shared.paths, { ...defaults.paths, stateDir: defaults.stateDir })
+    assert.deepEqual(shared.hooks.globalRoots, defaults.hooks.globalRoots)
+    assert.equal(shared.rules.skillFile, defaults.rules.skillFile)
+    const isolated = await loadPurgeConfig({ ...settings, stateDir: 'private-state', geminiHome: 'private-home', convRoots: ['profile-2-conversations'], hookRoots: ['private-hooks'], skillFile: 'private-skill' })
+    assert.deepEqual(isolated.paths, { antigravityRoot: 'host', stateDir: 'private-state', geminiHome: 'private-home', convRoots: ['profile-2-conversations'] })
+    assert.deepEqual(isolated.hooks, { ...defaults.hooks, node: process.execPath, globalRoots: ['private-hooks'] })
+    assert.deepEqual(isolated.rules, { ...defaults.rules, globalFiles: ['rules.md'], skillFile: 'private-skill' })
+    const empty = await loadPurgeConfig({ ...settings, convRoots: [], hookRoots: [] })
+    assert.deepEqual(empty.paths.convRoots, [])
+    assert.deepEqual(empty.hooks.globalRoots, [])
+  } finally { rmSync(folder, { recursive: true, force: true }) }
+})
 
 test('Purge runtime keeps the standalone route and forwards streaming bytes', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'purge-runtime-'))

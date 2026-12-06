@@ -8,6 +8,14 @@ $ErrorActionPreference = 'Stop'
 $logDir = Split-Path -Parent $Config
 try {
     if (-not (Test-Path -LiteralPath $Config -PathType Leaf)) { throw "Missing configuration: $Config" }
+    $settings = Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json
+    if ($settings.profileHome) {
+        $env:USERPROFILE = $settings.profileHome
+        $env:HOME = $settings.profileHome
+    }
+    if ($settings.hostRoot) { $env:APURGE_HOST_ROOT = $settings.hostRoot }
+    if ($settings.hostExecutable) { $env:APURGE_HOST_EXE = $settings.hostExecutable }
+    if ($settings.stateDir) { $env:APURGE_STATE_DIR = $settings.stateDir }
     $entry = Join-Path $PSScriptRoot ($Service + '.mjs')
     $arguments = @(('"' + $entry + '"'))
     if ($Service -eq 'hud') {

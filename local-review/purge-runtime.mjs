@@ -7,12 +7,25 @@ export async function loadPurgeConfig(settings) {
   const module = await import(pathToFileURL(join(settings.purgeRoot, 'src/config.mjs')))
   const original = module.loadConfig()
   return module.loadConfig({
-    paths: { ...original.paths, stateDir: settings.stateDir || original.stateDir },
+    paths: {
+      ...original.paths,
+      stateDir: settings.stateDir || original.stateDir,
+      ...(settings.geminiHome ? { geminiHome: settings.geminiHome } : {}),
+      ...(settings.convRoots ? { convRoots: settings.convRoots } : {}),
+    },
     ide: { ...original.ide, endpointBase: 'http://127.0.0.1:' + settings.port },
     divert: { ...original.divert, port: settings.backendPort },
     hud: { ...original.hud, port: settings.hudPort },
-    hooks: { ...original.hooks, node: settings.node },
-    rules: { ...original.rules, globalFiles: [settings.rulesFile] },
+    hooks: {
+      ...original.hooks,
+      node: settings.node,
+      ...(settings.hookRoots ? { globalRoots: settings.hookRoots } : {}),
+    },
+    rules: {
+      ...original.rules,
+      globalFiles: [settings.rulesFile],
+      ...(settings.skillFile ? { skillFile: settings.skillFile } : {}),
+    },
   })
 }
 

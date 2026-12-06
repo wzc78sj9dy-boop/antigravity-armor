@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, writeFileSync, readFileSync, copyFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -92,20 +92,101 @@ test('occupied port reports its cause without launching a competing service', { 
   }
 })
 
-test('hidden launcher redirects output and returns the child exit code', { skip: process.platform !== 'win32' }, async () => {
+for (const isolated of [false, true]) test(`hidden launcher preserves exit codes and ${isolated ? 'sets profile environment' : 'keeps the default environment'}`, { skip: process.platform !== 'win32' }, async () => {
   const temp = mkdtempSync(join(tmpdir(), 'armor hidden '))
   try {
     for (const name of ['run-hidden.vbs', 'background.ps1']) copyFileSync(join(root, name), join(temp, name))
-    writeFileSync(join(temp, 'supervisor.mjs'), 'console.log(JSON.stringify(process.argv.slice(2))); console.error("fixture stderr"); process.exitCode = 23;\n')
+    writeFileSync(join(temp, 'supervisor.mjs'), 'console.log(JSON.stringify({args:process.argv.slice(2),home:process.env.HOME,profile:process.env.USERPROFILE,host:process.env.APURGE_HOST_ROOT,exe:process.env.APURGE_HOST_EXE,state:process.env.APURGE_STATE_DIR,appData:process.env.APPDATA,localAppData:process.env.LOCALAPPDATA})); console.error("fixture stderr"); process.exitCode = 23;\n')
     const config = join(temp, 'config.json')
-    writeJson(config, {})
+    const settings = isolated ? { profileHome: join(temp, 'profile'), hostRoot: join(temp, 'host'), hostExecutable: 'Antigravity2.exe', stateDir: join(temp, 'state') } : {}
+    writeJson(config, settings)
     const code = await new Promise((resolve, reject) => {
       const child = spawn(join(process.env.SystemRoot, 'System32/wscript.exe'), ['//B', '//NoLogo', join(temp, 'run-hidden.vbs'), '-Service', 'supervisor', '-Config', config, '-Node', process.execPath], { windowsHide: true, stdio: 'ignore' })
       child.once('error', reject)
       child.once('exit', resolve)
     })
     assert.equal(code, 23)
-    assert.deepEqual(JSON.parse(readFileSync(join(temp, 'supervisor.stdout.log'), 'utf8')), ['--config', config])
+    const output = JSON.parse(readFileSync(join(temp, 'supervisor.stdout.log'), 'utf8'))
+    assert.deepEqual(output.args, ['--config', config])
+    assert.equal(output.profile, isolated ? settings.profileHome : process.env.USERPROFILE)
+    assert.equal(output.home, isolated ? settings.profileHome : process.env.HOME)
+    assert.equal(output.host, isolated ? settings.hostRoot : process.env.APURGE_HOST_ROOT)
+    assert.equal(output.exe, isolated ? settings.hostExecutable : process.env.APURGE_HOST_EXE)
+    assert.equal(output.state, isolated ? settings.stateDir : process.env.APURGE_STATE_DIR)
+    assert.equal(output.appData, process.env.APPDATA)
+    assert.equal(output.localAppData, process.env.LOCALAPPDATA)
     assert.match(readFileSync(join(temp, 'supervisor.stderr.log'), 'utf8'), /fixture stderr/)
+  } finally { rmSync(temp, { recursive: true, force: true }) }
+})
+
+for (const profile of ['Primary', 'Secondary']) test(`${profile} launcher confines Purge startup and routing to Secondary`, { skip: process.platform !== 'win32' }, async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'profile launcher '))
+  try {
+    copyFileSync(join(root, 'launch.ps1'), join(temp, 'launch.ps1'))
+    mkdirSync(join(temp, 'state'))
+    writeJson(join(temp, 'state/config.json'), { port: 50103 })
+    writeFileSync(join(temp, 'start.ps1'), "Set-Content -LiteralPath $env:LAUNCH_MARKER -Value 'started'\n")
+    const home = join(temp, 'profile')
+    const secondary = join(home, '.gemini/dual-launch')
+    mkdirSync(secondary, { recursive: true })
+    writeFileSync(join(secondary, 'launch-antigravity2.ps1'), "@{profile='Secondary';url=$env:APURGE_URL} | ConvertTo-Json | Set-Content -LiteralPath $env:LAUNCH_RESULT -Encoding UTF8\n")
+    writeFileSync(join(temp, 'test-launch.ps1'), `function Start-Process { param($FilePath,$ArgumentList,$WindowStyle) @{profile='Primary';url=$env:APURGE_URL;exe=$FilePath;arguments=$ArgumentList;style=$WindowStyle} | ConvertTo-Json | Set-Content -LiteralPath $env:LAUNCH_RESULT -Encoding UTF8 }\n& (Join-Path $PSScriptRoot 'launch.ps1') -Profile ${profile}\n`)
+    const result = join(temp, 'result.json'), marker = join(temp, 'service-started')
+    const code = await new Promise((resolve, reject) => {
+      const child = spawn(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(temp, 'test-launch.ps1')], {
+        windowsHide: true, stdio: 'ignore',
+        env: { ...process.env, USERPROFILE: home, APURGE_URL: 'http://previous-route', LAUNCH_RESULT: result, LAUNCH_MARKER: marker },
+      })
+      child.once('error', reject)
+      child.once('exit', resolve)
+    })
+    assert.equal(code, 0)
+    const output = JSON.parse(readFileSync(result, 'utf8').replace(/^\uFEFF/, ''))
+    assert.equal(output.profile, profile)
+    assert.equal(existsSync(marker), profile === 'Secondary')
+    if (profile === 'Primary') {
+      assert.equal(output.url, null)
+      assert.match(output.exe, /Programs\\antigravity\\Antigravity\.exe$/)
+      assert.equal(output.arguments, '--remote-debugging-port=9223')
+      assert.equal(output.style, 'Normal')
+    } else assert.equal(output.url, 'http://127.0.0.1:50103')
+  } finally { rmSync(temp, { recursive: true, force: true }) }
+})
+
+test('secondary launcher retains existing application and user data while isolating home', { skip: process.platform !== 'win32' }, async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'isolated secondary '))
+  try {
+    const dual = join(temp, '.gemini/dual-launch')
+    const services = join(temp, '.gemini/local-services')
+    const app = join(dual, 'app-antigravity2/Antigravity2.exe')
+    const home = join(temp, 'private-home')
+    const output = join(temp, 'launch-result.json')
+    const marker = join(temp, 'service-started')
+    mkdirSync(join(services, 'state'), { recursive: true })
+    mkdirSync(dirname(app), { recursive: true })
+    mkdirSync(home)
+    writeFileSync(app, 'existing-secondary-app')
+    copyFileSync(join(root, 'launch-antigravity2.ps1'), join(dual, 'launch-antigravity2.ps1'))
+    writeJson(join(services, 'state/config.json'), { profileHome: home, hostRoot: dirname(app), hostExecutable: 'Antigravity2.exe', stateDir: join(home, 'state'), port: 50103 })
+    writeFileSync(join(services, 'start.ps1'), "Set-Content -LiteralPath $env:LAUNCH_MARKER -Value 'started'\nexit 0\n")
+    writeFileSync(join(temp, 'test-secondary.ps1'), `function Start-Process { param($FilePath,$ArgumentList,$WorkingDirectory,$WindowStyle) @{exe=$FilePath;arguments=$ArgumentList;cwd=$WorkingDirectory;style=$WindowStyle;home=$env:HOME;profile=$env:USERPROFILE;appData=$env:APPDATA;localAppData=$env:LOCALAPPDATA;url=$env:APURGE_URL;hostRoot=$env:APURGE_HOST_ROOT} | ConvertTo-Json | Set-Content -LiteralPath $env:LAUNCH_RESULT -Encoding UTF8 }\nfunction Get-Process { param($Name,$ErrorAction) [pscustomobject]@{Path=$env:SECONDARY_EXE;MainWindowHandle=[IntPtr]1;Responding=$true;Id=42} }\n& (Join-Path $PSScriptRoot '.gemini/dual-launch/launch-antigravity2.ps1')\n`)
+    const code = await new Promise((resolve, reject) => {
+      const child = spawn(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(temp, 'test-secondary.ps1')], { windowsHide: true, stdio: 'ignore', env: { ...process.env, LAUNCH_MARKER: marker, LAUNCH_RESULT: output, SECONDARY_EXE: app } })
+      child.once('error', reject)
+      child.once('exit', resolve)
+    })
+    assert.equal(code, 0)
+    const actual = JSON.parse(readFileSync(output, 'utf8').replace(/^\uFEFF/, ''))
+    assert.equal(actual.exe, app)
+    assert.equal(actual.home, home)
+    assert.equal(actual.profile, home)
+    assert.equal(actual.cwd, temp)
+    assert.equal(actual.appData, process.env.APPDATA)
+    assert.equal(actual.localAppData, process.env.LOCALAPPDATA)
+    assert.equal(actual.url, 'http://127.0.0.1:50103')
+    assert.equal(actual.hostRoot, dirname(app))
+    assert.deepEqual(actual.arguments, ['--user-data-dir="' + join(process.env.APPDATA, 'Antigravity2') + '"', '--remote-debugging-port=9222'])
+    assert.ok(existsSync(marker))
+    assert.equal(readFileSync(app, 'utf8'), 'existing-secondary-app')
   } finally { rmSync(temp, { recursive: true, force: true }) }
 })
