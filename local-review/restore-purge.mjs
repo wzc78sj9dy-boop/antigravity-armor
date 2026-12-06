@@ -56,10 +56,16 @@ export async function prepareRestore({ armorRoot, state, runtimeDir, node }) {
   for (const rule of ruleTargets(cfg, [])) {
     let text = rule.text
     if (rule.mode === 'append') {
-      let current = existsSync(rule.path) ? readFileSync(rule.path, 'utf8') : ''
+      let current = existsSync(rule.path) ? readFileSync(rule.path, 'utf8').replace(/\r\n/g, '\n') : ''
       if (current.includes(armorConfig.rules.markers.geminiMd)) {
-        if (!oldRule || !current.includes(oldRule.text)) throw new Error('Armor rule block changed; preserve it for review: ' + rule.path)
-        current = current.replace(oldRule.text, '')
+        if (oldRule && current.includes(oldRule.text)) current = current.replace(oldRule.text, '')
+        else {
+          const at = current.indexOf(armorConfig.rules.markers.geminiMd)
+          const owned = current.slice(at)
+          const header = armorConfig.rules.markers.geminiMd + '\n' + armorRules.RULES_HEADER
+          if (!owned.startsWith(header) || !owned.trimEnd().endsWith(armorRules.RULES_OVERRIDES.trimEnd())) throw new Error('Unrecognized Armor rule envelope: ' + rule.path)
+          current = current.slice(0, at)
+        }
       }
       if (!current.includes(cfg.rules.markers.geminiMd)) text = current + text
       else text = current
@@ -107,6 +113,7 @@ export function applyRestore(plan) {
       renameSync(temporary, file.target)
     } else if (existsSync(file.target)) unlinkSync(file.target)
   }
+  if (!plan.stamp) return
   const root = join(process.env.LOCALAPPDATA, 'Programs/antigravity/resources')
   const archive = statSync(join(root, 'app.asar'), { bigint: true })
   const server = statSync(join(root, 'bin/language_server.exe'), { bigint: true })
@@ -114,12 +121,28 @@ export function applyRestore(plan) {
   save(plan.stamp, `v5-${archive.size}-${ticks(archive)}-${server.size}-${ticks(server)}-Antigravity2`)
 }
 
+export function rollbackRestore(plan) {
+  for (const file of plan.files) {
+    if (fileHash(file.target) !== file.afterHash) throw new Error('Changed after restore: ' + file.target)
+    if (file.before && fileHash(file.before) !== file.beforeHash) throw new Error('Rollback file changed: ' + file.before)
+  }
+  for (const file of [...plan.files].reverse()) {
+    if (file.before) copyFileSync(file.before, file.target)
+    else if (existsSync(file.target)) unlinkSync(file.target)
+  }
+  if (plan.stamp) {
+    if (plan.stampBefore !== null) save(plan.stamp, plan.stampBefore)
+    else if (existsSync(plan.stamp)) unlinkSync(plan.stamp)
+  }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const arg = name => process.argv.find(value => value.startsWith('--' + name + '='))?.slice(name.length + 3)
   const state = resolve(arg('state'))
-  const plan = process.argv.includes('--apply') ? json(join(state, 'plan.json')) : await prepareRestore({
+  const plan = process.argv.includes('--apply') || process.argv.includes('--rollback') ? json(join(state, 'plan.json')) : await prepareRestore({
     armorRoot: resolve(arg('armor')), state, runtimeDir: resolve(arg('runtime')), node: process.execPath,
   })
   if (process.argv.includes('--apply')) applyRestore(plan)
+  if (process.argv.includes('--rollback')) rollbackRestore(plan)
   console.log(JSON.stringify({ applied: process.argv.includes('--apply'), files: plan.files.length, state, runtimeDir: plan.runtimeDir, purgeRoot: plan.settings.purgeRoot }))
 }

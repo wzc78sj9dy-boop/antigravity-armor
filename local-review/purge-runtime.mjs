@@ -17,6 +17,7 @@ export async function loadPurgeConfig(settings) {
 }
 
 export async function startPurgeServices(settings) {
+  mkdirSync(dirname(settings.logFile), { recursive: true })
   const cfg = await loadPurgeConfig(settings)
   const fromPurge = path => import(pathToFileURL(join(settings.purgeRoot, path)))
   const { startDivert } = await fromPurge('src/layers/divert.mjs')
