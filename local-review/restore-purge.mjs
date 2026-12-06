@@ -20,7 +20,8 @@ export async function prepareRestore({ armorRoot, state, runtimeDir, node }) {
   const previous = json(join(armorRoot, 'local-review/state/migration/manifest.json'))
   const settings = { purgeRoot: previous.purgeRoot, port: 50103, backendPort: 50102, hudPort: 50101,
     cdpPorts: [9222, 9223], node, rulesFile: join(process.env.USERPROFILE, '.gemini/Gemini.md'),
-    logFile: join(runtimeDir, 'state/review.jsonl'), upstream: 'https://daily-cloudcode-pa.sandbox.googleapis.com' }
+    logFile: join(runtimeDir, 'state/review.jsonl'), upstream: 'https://daily-cloudcode-pa.sandbox.googleapis.com',
+    separateReview: true, plugin: 'purge', backend: 'http://127.0.0.1:50102' }
   const cfg = await loadPurgeConfig(settings)
   const files = []
   const add = (target, bytes, source = null) => {

@@ -27,7 +27,7 @@ export async function startPurgeServices(settings) {
   if (settings.autoEnsure !== false) await ensurePurge(cfg, { apply: true, workspaces: [] })
   const backend = await startDivert(cfg, { port: settings.backendPort, logFile: join(cfg.logDir, 'divert.log') })
   const hud = createHudServer(cfg)
-  const review = createReviewServer({ ...settings, plugin: 'purge', backend: 'http://127.0.0.1:' + backend.address().port }, event => {
+  const review = settings.separateReview ? null : createReviewServer({ ...settings, plugin: 'purge', backend: 'http://127.0.0.1:' + backend.address().port }, event => {
     appendFileSync(settings.logFile, JSON.stringify(event) + '\n')
   })
   const listen = (server, port) => new Promise((accept, reject) => {
@@ -36,9 +36,9 @@ export async function startPurgeServices(settings) {
   })
   try {
     await listen(hud.server, settings.hudPort)
-    await listen(review, settings.port)
+    if (review) await listen(review, settings.port)
   } catch (error) {
-    for (const server of [backend, hud.server, review]) server.close()
+    for (const server of [backend, hud.server, review].filter(Boolean)) server.close()
     throw error
   }
   let busy = false
@@ -60,9 +60,10 @@ export async function startPurgeServices(settings) {
   }
   const timer = setInterval(attach, 15000)
   void attach()
-  return { cfg, servers: [backend, hud.server, review], close() {
+  const servers = [backend, hud.server, review].filter(Boolean)
+  return { cfg, servers, close() {
     clearInterval(timer)
-    return Promise.all([backend, hud.server, review].map(server => new Promise(accept => { server.closeAllConnections?.(); server.close(accept) })))
+    return Promise.all(servers.map(server => new Promise(accept => { server.closeAllConnections?.(); server.close(accept) })))
   } }
 }
 

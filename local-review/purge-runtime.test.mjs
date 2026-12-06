@@ -27,6 +27,9 @@ test('Purge runtime keeps the standalone route and forwards streaming bytes', as
     const response = await fetch(`http://127.0.0.1:${port}/echo`, { method: 'POST', body: 'fixture' })
     assert.equal(await response.text(), 'first\nsecond\n')
     assert.equal(await (await fetch(`http://127.0.0.1:${hudPort}`)).text(), 'hud')
+    await runtime.close()
+    runtime = await startPurgeServices({ purgeRoot: folder, port, backendPort, hudPort, cdpPorts: [], rulesFile: join(folder, 'rules.md'), logFile: join(folder, 'logs/review.jsonl'), node: process.execPath, separateReview: true })
+    assert.equal(runtime.servers.length, 2)
   } finally {
     await runtime?.close()
     rmSync(folder, { recursive: true, force: true })
