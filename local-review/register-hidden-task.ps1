@@ -1,7 +1,7 @@
 function Register-ArmorHiddenTask {
     param(
         [Parameter(Mandatory = $true)][string]$TaskName,
-        [Parameter(Mandatory = $true)][ValidateSet('supervisor', 'hud')][string]$Service,
+        [Parameter(Mandatory = $true)][ValidateSet('supervisor', 'hud', 'purge-runtime')][string]$Service,
         [Parameter(Mandatory = $true)][string]$Config,
         [Parameter(Mandatory = $true)][string]$Node,
         [string]$CdpPorts = '9222,9223',

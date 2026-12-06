@@ -29,7 +29,7 @@ export function createReviewServer(config = {}, onEvent = () => {}) {
     const path = String(req.url || '/').replace(/^\/ap{3,}(?=\/)/, '')
     if (req.method === 'GET' && path === '/_local-review/status') {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-      res.end(JSON.stringify({ service: 'antigravity-local-review', version: '1.0.0', pid: process.pid, startedAt, counters, upstream, backend: config.backend || null }))
+      res.end(JSON.stringify({ service: 'antigravity-local-review', version: '1.0.0', pid: process.pid, startedAt, counters, upstream, backend: config.backend || null, plugin: config.plugin || null }))
       return
     }
     const chunks = []
