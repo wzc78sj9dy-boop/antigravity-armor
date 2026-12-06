@@ -13,13 +13,18 @@ try {
     if (-not (Test-Path -LiteralPath $mirrorExe -PathType Leaf)) { throw "Missing profile 2 executable: $mirrorExe" }
     if (-not (Test-Path -LiteralPath $settings.profileHome -PathType Container)) { throw 'Missing isolated profile home' }
     & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File (Join-Path $services 'start.ps1')
-    if ($LASTEXITCODE -ne 0) { throw 'Purge service startup failed' }
+    if ($LASTEXITCODE -ne 0) { throw 'Local service startup failed' }
     $env:USERPROFILE = $settings.profileHome
     $env:HOME = $settings.profileHome
-    $env:APURGE_URL = 'http://127.0.0.1:' + $settings.port
-    $env:APURGE_HOST_ROOT = $settings.hostRoot
-    $env:APURGE_HOST_EXE = $settings.hostExecutable
-    $env:APURGE_STATE_DIR = $settings.stateDir
+    if ($settings.plugin -eq 'armor') {
+        Remove-Item Env:\APURGE_* -ErrorAction SilentlyContinue
+        $env:AARMOR_CONFIG = $settings.armorConfig
+    } else {
+        $env:APURGE_URL = 'http://127.0.0.1:' + $settings.port
+        $env:APURGE_HOST_ROOT = $settings.hostRoot
+        $env:APURGE_HOST_EXE = $settings.hostExecutable
+        $env:APURGE_STATE_DIR = $settings.stateDir
+    }
     $launchArgs = @(('--user-data-dir="' + $userData + '"'), '--remote-debugging-port=9222')
     Start-Process -FilePath $mirrorExe -ArgumentList $launchArgs -WorkingDirectory $realHome -WindowStyle Normal
     $deadline = (Get-Date).AddSeconds(20)

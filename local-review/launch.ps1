@@ -4,7 +4,12 @@ if ($Profile -eq 'Secondary') {
     & (Join-Path $PSScriptRoot 'start.ps1')
     if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $settings = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'state\config.json') -Raw | ConvertFrom-Json
-    $env:APURGE_URL = 'http://127.0.0.1:' + $settings.port
+    if ($settings.plugin -eq 'armor') {
+        Remove-Item Env:\APURGE_* -ErrorAction SilentlyContinue
+        $env:AARMOR_CONFIG = $settings.armorConfig
+    } else {
+        $env:APURGE_URL = 'http://127.0.0.1:' + $settings.port
+    }
     & (Join-Path $env:USERPROFILE '.gemini\dual-launch\launch-antigravity2.ps1')
 } else {
     Remove-Item Env:\APURGE_URL -ErrorAction SilentlyContinue

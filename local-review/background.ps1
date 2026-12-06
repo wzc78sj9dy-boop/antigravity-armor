@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('supervisor', 'hud', 'purge-runtime', 'server')][string]$Service,
+    [Parameter(Mandatory = $true)][ValidateSet('supervisor', 'hud', 'purge-runtime', 'armor-runtime', 'server')][string]$Service,
     [Parameter(Mandatory = $true)][string]$Config,
     [Parameter(Mandatory = $true)][string]$Node,
     [string]$CdpPorts = '9222,9223'
@@ -13,9 +13,14 @@ try {
         $env:USERPROFILE = $settings.profileHome
         $env:HOME = $settings.profileHome
     }
-    if ($settings.hostRoot) { $env:APURGE_HOST_ROOT = $settings.hostRoot }
-    if ($settings.hostExecutable) { $env:APURGE_HOST_EXE = $settings.hostExecutable }
-    if ($settings.stateDir) { $env:APURGE_STATE_DIR = $settings.stateDir }
+    if ($settings.plugin -eq 'armor') {
+        Remove-Item Env:\APURGE_* -ErrorAction SilentlyContinue
+        $env:AARMOR_CONFIG = $settings.armorConfig
+    } else {
+        if ($settings.hostRoot) { $env:APURGE_HOST_ROOT = $settings.hostRoot }
+        if ($settings.hostExecutable) { $env:APURGE_HOST_EXE = $settings.hostExecutable }
+        if ($settings.stateDir) { $env:APURGE_STATE_DIR = $settings.stateDir }
+    }
     $entry = Join-Path $PSScriptRoot ($Service + '.mjs')
     $arguments = @(('"' + $entry + '"'))
     if ($Service -eq 'hud') {
