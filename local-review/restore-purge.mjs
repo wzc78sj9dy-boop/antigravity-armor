@@ -102,10 +102,12 @@ export async function prepareRestore({ armorRoot, state, runtimeDir, node }) {
 
 export function applyRestore(plan) {
   for (const file of plan.files) {
-    if (fileHash(file.target) !== file.beforeHash) throw new Error('Changed since preparation: ' + file.target)
+    const current = fileHash(file.target)
+    if (current !== file.beforeHash && current !== file.afterHash) throw new Error('Changed since preparation: ' + file.target)
     if (file.after && fileHash(file.after) !== file.afterHash) throw new Error('Prepared file changed: ' + file.after)
   }
   for (const file of plan.files) {
+    if (fileHash(file.target) === file.afterHash) continue
     if (file.after) {
       mkdirSync(dirname(file.target), { recursive: true })
       const temporary = file.target + '.purge-restore.tmp'
@@ -124,10 +126,12 @@ export function applyRestore(plan) {
 
 export function rollbackRestore(plan) {
   for (const file of plan.files) {
-    if (fileHash(file.target) !== file.afterHash) throw new Error('Changed after restore: ' + file.target)
+    const current = fileHash(file.target)
+    if (current !== file.afterHash && current !== file.beforeHash) throw new Error('Changed after restore: ' + file.target)
     if (file.before && fileHash(file.before) !== file.beforeHash) throw new Error('Rollback file changed: ' + file.before)
   }
   for (const file of [...plan.files].reverse()) {
+    if (fileHash(file.target) === file.beforeHash) continue
     if (file.before) copyFileSync(file.before, file.target)
     else if (existsSync(file.target)) unlinkSync(file.target)
   }
