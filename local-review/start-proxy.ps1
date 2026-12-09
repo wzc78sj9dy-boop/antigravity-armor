@@ -10,6 +10,19 @@ if (-not $portMatch.Success) { throw 'Proxy mixed-port is missing' }
 $proxyPort = [int]$portMatch.Groups[1].Value
 if ($proxyPort -lt 1 -or $proxyPort -gt 65535) { throw 'Invalid proxy port' }
 if (-not (Test-Path -LiteralPath $ProxyExecutable -PathType Leaf)) { throw 'Proxy executable is missing' }
+$limitTaskName = 'AntigravityNodeUploadLimit'
+if (Get-ScheduledTask -TaskName $limitTaskName -ErrorAction SilentlyContinue) {
+    Start-ScheduledTask -TaskName $limitTaskName
+    $limitDeadline = (Get-Date).AddSeconds(10)
+    do {
+        Start-Sleep -Milliseconds 100
+        $limitState = (Get-ScheduledTask -TaskName $limitTaskName).State
+    } while ($limitState -in @('Running', 'Queued') -and (Get-Date) -lt $limitDeadline)
+    if ($limitState -in @('Running', 'Queued') -or
+        (Get-ScheduledTaskInfo -TaskName $limitTaskName).LastTaskResult -ne 0) {
+        throw 'Node upload limit did not become ready'
+    }
+}
 $proxyProcess = Get-Process -Name 'clash-verge' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $ProxyExecutable }
 if (-not $proxyProcess) {
     Start-Process -FilePath $ProxyExecutable -WorkingDirectory (Split-Path -Parent $ProxyExecutable) -WindowStyle Hidden
