@@ -129,6 +129,7 @@ for (const [profile, plugin] of [['Primary', 'purge'], ['Secondary', 'purge'], [
   const temp = mkdtempSync(join(tmpdir(), 'profile launcher '))
   try {
     copyFileSync(join(root, 'launch.ps1'), join(temp, 'launch.ps1'))
+    writeFileSync(join(temp, 'start-proxy.ps1'), "'--proxy-server=http://127.0.0.1:17897'\n'--proxy-bypass-list=localhost;127.0.0.1;[::1]'\n")
     mkdirSync(join(temp, 'state'))
     const armorConfig = join(temp, 'armor.json')
     writeJson(join(temp, 'state/config.json'), { port: 50103, plugin, armorConfig })
@@ -154,7 +155,7 @@ for (const [profile, plugin] of [['Primary', 'purge'], ['Secondary', 'purge'], [
     if (profile === 'Primary') {
       assert.equal(output.url, null)
       assert.match(output.exe, /Programs\\antigravity\\Antigravity\.exe$/)
-      assert.equal(output.arguments, '--remote-debugging-port=9223')
+      assert.deepEqual(output.arguments, ['--remote-debugging-port=9223', '--proxy-server=http://127.0.0.1:17897', '--proxy-bypass-list=localhost;127.0.0.1;[::1]'])
       assert.equal(output.style, 'Normal')
     } else if (plugin === 'armor') {
       assert.equal(output.url, null)
@@ -178,6 +179,7 @@ for (const plugin of ['purge', 'armor']) test(`secondary ${plugin} launcher reta
     mkdirSync(home)
     writeFileSync(app, 'existing-secondary-app')
     copyFileSync(join(root, 'launch-antigravity2.ps1'), join(dual, 'launch-antigravity2.ps1'))
+    writeFileSync(join(services, 'start-proxy.ps1'), "'--proxy-server=http://127.0.0.1:17897'\n'--proxy-bypass-list=localhost;127.0.0.1;[::1]'\n")
     const armorConfig = join(home, 'armor.json')
     writeJson(join(services, 'state/config.json'), { plugin, armorConfig, profileHome: home, hostRoot: dirname(app), hostExecutable: 'Antigravity2.exe', stateDir: join(home, 'state'), port: 50103 })
     writeFileSync(join(services, 'start.ps1'), "Set-Content -LiteralPath $env:LAUNCH_MARKER -Value 'started'\nexit 0\n")
@@ -204,7 +206,7 @@ for (const plugin of ['purge', 'armor']) test(`secondary ${plugin} launcher reta
       assert.equal(actual.url, 'http://127.0.0.1:50103')
       assert.equal(actual.hostRoot, dirname(app))
     }
-    assert.deepEqual(actual.arguments, ['--user-data-dir="' + join(process.env.APPDATA, 'Antigravity2') + '"', '--remote-debugging-port=9222'])
+    assert.deepEqual(actual.arguments, ['--user-data-dir="' + join(process.env.APPDATA, 'Antigravity2') + '"', '--remote-debugging-port=9222', '--proxy-server=http://127.0.0.1:17897', '--proxy-bypass-list=localhost;127.0.0.1;[::1]'])
     assert.ok(existsSync(marker))
     assert.equal(readFileSync(app, 'utf8'), 'existing-secondary-app')
   } finally { rmSync(temp, { recursive: true, force: true }) }

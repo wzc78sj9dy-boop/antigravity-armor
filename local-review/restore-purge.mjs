@@ -35,7 +35,7 @@ export async function prepareRestore({ armorRoot, state, runtimeDir, node }) {
     if (before) { mkdirSync(dirname(before), { recursive: true }); copyFileSync(target, before) }
     files.push({ target, before, beforeHash, after, afterHash })
   }
-  for (const name of ['purge-runtime.mjs', 'server.mjs', 'background.ps1', 'run-hidden.vbs', 'register-hidden-task.ps1']) {
+  for (const name of ['purge-runtime.mjs', 'server.mjs', 'background.ps1', 'run-hidden.vbs', 'register-hidden-task.ps1', 'start-proxy.ps1']) {
     add(join(runtimeDir, name), readFileSync(join(sourceRoot, name)))
   }
   add(join(runtimeDir, 'start.ps1'), readFileSync(join(sourceRoot, 'purge-start.ps1')))

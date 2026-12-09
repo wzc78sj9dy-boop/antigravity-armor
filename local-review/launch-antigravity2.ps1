@@ -7,6 +7,7 @@ function Write-LaunchLog([string]$Message) {
 try {
     $realHome = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     $services = Join-Path $realHome '.gemini\local-services'
+    $proxyArguments = @(& (Join-Path $services 'start-proxy.ps1'))
     $settings = Get-Content -LiteralPath (Join-Path $services 'state\config.json') -Raw | ConvertFrom-Json
     $mirrorExe = Join-Path $PSScriptRoot 'app-antigravity2\Antigravity2.exe'
     $userData = Join-Path $env:APPDATA 'Antigravity2'
@@ -25,7 +26,7 @@ try {
         $env:APURGE_HOST_EXE = $settings.hostExecutable
         $env:APURGE_STATE_DIR = $settings.stateDir
     }
-    $launchArgs = @(('--user-data-dir="' + $userData + '"'), '--remote-debugging-port=9222')
+    $launchArgs = @(('--user-data-dir="' + $userData + '"'), '--remote-debugging-port=9222') + $proxyArguments
     Start-Process -FilePath $mirrorExe -ArgumentList $launchArgs -WorkingDirectory $realHome -WindowStyle Normal
     $deadline = (Get-Date).AddSeconds(20)
     do {
