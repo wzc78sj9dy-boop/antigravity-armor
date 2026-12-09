@@ -14,7 +14,7 @@ export async function loadPurgeConfig(settings) {
       ...(settings.convRoots ? { convRoots: settings.convRoots } : {}),
     },
     ide: { ...original.ide, endpointBase: 'http://127.0.0.1:' + settings.port },
-    divert: { ...original.divert, port: settings.backendPort },
+    divert: { ...original.divert, port: settings.backendPort, upstream: settings.upstream || original.divert?.upstream },
     hud: { ...original.hud, port: settings.hudPort },
     hooks: {
       ...original.hooks,
