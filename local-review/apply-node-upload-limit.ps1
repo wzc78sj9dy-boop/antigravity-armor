@@ -1,10 +1,13 @@
+[CmdletBinding(DefaultParameterSetName = 'Bits')]
 param(
     [Parameter(Mandatory = $true)][ValidateRange(1, 65535)][int]$NodePort,
-    [Parameter(Mandatory = $true)][ValidateRange(1, 10000000000)][UInt64]$BytesPerSecond,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Bits')][ValidateRange(1, 80000000000)][UInt64]$BitsPerSecond,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Bytes')][ValidateRange(1, 10000000000)][UInt64]$BytesPerSecond,
     [Parameter(Mandatory = $true)][string]$PolicyName,
     [string]$ProxyProcess = 'verge-mihomo.exe'
 )
 $ErrorActionPreference = 'Stop'
+$rate = if ($PSCmdlet.ParameterSetName -eq 'Bytes') { [UInt64]($BytesPerSecond * 8) } else { $BitsPerSecond }
 $parameters = @{
     Name = $PolicyName
     PolicyStore = 'ActiveStore'
@@ -12,7 +15,7 @@ $parameters = @{
     IPDstPortMatchCondition = $NodePort
     IPProtocolMatchCondition = 'TCP'
     NetworkProfile = 'All'
-    ThrottleRateActionBitsPerSecond = [UInt64]($BytesPerSecond * 8)
+    ThrottleRateActionBitsPerSecond = $rate
 }
 $existing = Get-NetQosPolicy -Name $PolicyName -PolicyStore ActiveStore -ErrorAction SilentlyContinue
 if ($existing) {
@@ -34,7 +37,7 @@ if (Test-Path -LiteralPath $stateDirectory -PathType Container) {
         process = $actual.AppPathNameMatchCondition
         destinationPort = $actual.IPDstPortStartMatchCondition
         bitsPerSecond = $actual.ThrottleRateAction
-        bytesPerSecond = $BytesPerSecond
+        bytesPerSecond = $rate / 8
         verifiedAt = (Get-Date).ToString('o')
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stateDirectory 'node-upload-limit.json') -Encoding UTF8
 }
