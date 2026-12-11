@@ -1,9 +1,9 @@
 import http from 'node:http'
-import https from 'node:https'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createRelay } from './relay.mjs'
 
 export const markers = [
   ['sir_flash_lite', 'You are a safety pre-filter overseeing an AI coding agent.'],
@@ -23,13 +23,13 @@ export function createReviewServer(config = {}, onEvent = () => {}) {
   const upstream = config.upstream || 'https://daily-cloudcode-pa.sandbox.googleapis.com'
   const counters = { sir_flash_lite: 0, severe_internal_risks_agy: 0, forwarded: 0, errors: 0 }
   const startedAt = new Date().toISOString()
-  const agents = { 'http:': new http.Agent({ keepAlive: true }), 'https:': new https.Agent({ keepAlive: true }) }
   const log = event => onEvent({ at: new Date().toISOString(), ...event })
+  const relay = createRelay({ ...config, upstream }, counters, log)
   const server = http.createServer(async (req, res) => {
     const path = String(req.url || '/').replace(/^\/ap{3,}(?=\/)/, '')
     if (req.method === 'GET' && path === '/_local-review/status') {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-      res.end(JSON.stringify({ service: 'antigravity-local-review', version: '1.0.0', pid: process.pid, startedAt, counters, upstream, backend: config.backend || null, plugin: config.plugin || null }))
+      res.end(JSON.stringify({ service: 'antigravity-local-review', version: '1.0.1', pid: process.pid, startedAt, counters, upstream, backend: config.backend || null, plugin: config.plugin || null }))
       return
     }
     const chunks = []
@@ -53,34 +53,9 @@ export function createReviewServer(config = {}, onEvent = () => {}) {
       log({ event: 'local-review', kind, responseId, upstream: 'skipped' })
       return
     }
-    const forward = (base, fallback = false) => {
-      const target = new URL(path, base)
-      const transport = target.protocol === 'https:' ? https : http
-      const headers = { ...req.headers, host: target.host, 'content-length': body.length }
-      delete headers.connection
-      delete headers['transfer-encoding']
-      const outgoing = transport.request(target, { method: req.method, headers, agent: agents[target.protocol] }, incoming => {
-        counters.forwarded++
-        res.writeHead(incoming.statusCode, incoming.headers)
-        incoming.pipe(res)
-      })
-      outgoing.on('error', error => {
-        if (!fallback && config.backend && error.code === 'ECONNREFUSED' && !res.headersSent) {
-          log({ event: 'backend-unavailable', fallback: upstream })
-          forward(upstream, true)
-          return
-        }
-        counters.errors++
-        log({ event: 'forward-error', code: error.code || 'ERROR' })
-        if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ error: 'upstream connection failed' }))
-      })
-      res.on('close', () => { if (!res.writableEnded) outgoing.destroy() })
-      outgoing.end(body)
-    }
-    forward(config.backend || upstream)
+    relay.forward(req, res, body, path)
   })
-  server.on('close', () => { for (const agent of Object.values(agents)) agent.destroy() })
+  server.on('close', () => relay.close())
   return server
 }
 
